@@ -1,4 +1,5 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
+import { glow as glowBlur } from '../../utils/device';
 
 export interface SpectrumData {
   /** Widmo główne (uśrednione) w dB – gruba, świecąca linia. */
@@ -138,7 +139,7 @@ export default function SpectrumPlot({ dataRef, bandLoHz, bandHiHz, goodDb, minD
       const bx0 = xOf(bLo);
       const bx1 = xOf(bHi);
       ctx.save();
-      if (glow) { ctx.shadowColor = `rgba(${GREEN}, .85)`; ctx.shadowBlur = 22; }
+      if (glow) { ctx.shadowColor = `rgba(${GREEN}, .85)`; ctx.shadowBlur = glowBlur(22); }
       ctx.fillStyle = `rgba(${GREEN}, ${glow ? 0.3 : 0.15})`;
       ctx.fillRect(bx0, y0, bx1 - bx0, y1 - y0);
       ctx.restore();
@@ -200,7 +201,7 @@ export default function SpectrumPlot({ dataRef, bandLoHz, bandHiHz, goodDb, minD
           ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fill();
           ctx.save();
           ctx.shadowColor = rgbStr(level);
-          ctx.shadowBlur = 16;
+          ctx.shadowBlur = glowBlur(16);
           ctx.fillStyle = rgbStr(level);
           ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill();
           ctx.restore();

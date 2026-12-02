@@ -88,3 +88,16 @@ body {
     scrollbar-color: rgba(24, 56, 143, 0.6) transparent;
   }
 }
+/* --- Telefony: bez rozmycia tła (płynniejsze przewijanie) */
+@media (pointer: coarse) {
+  [class*='backdrop-blur'] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+/* --- Telefony: boki ekranu przy obrocie (wycięcie aparatu) wypełnione tłem aplikacji */
+@media (pointer: coarse) {
+  html {
+    background: rgb(121, 155, 222) url('/background.png') center / cover no-repeat;
+  }
+}

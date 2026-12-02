@@ -8,6 +8,7 @@ import {
   getCalibratedMidiFreq,
   midiToNoteName,
   playReferenceNote,
+  preloadReferenceNote,
   type ReferencePlayback
 } from '../../utils/noteUtils';
 import { BTN_PRIMARY } from './exerciseUi';
@@ -133,6 +134,7 @@ export default function VibratoControlExercise({ onBack }: { onBack: () => void 
     playbackRef.current?.cancel();
     mic.stopLoop();
     setPreviewPlaying(false);
+    preloadReferenceNote(targetMidi);
     const ok = await mic.open();
     if (!ok || stale()) return;
 

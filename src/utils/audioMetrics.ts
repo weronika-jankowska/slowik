@@ -150,6 +150,8 @@ export function calculateRMS(buffer: Float32Array): number {
   return Math.sqrt(sum / Math.max(1, buffer.length));
 }
 
+let yinScratch = new Float64Array(0);
+
 /** YIN z miarą pewności */
 export function pitchYINConfidence(
   buffer: Float32Array,
@@ -159,30 +161,36 @@ export function pitchYINConfidence(
   const none = { f0: -1, aperiodicity: 1, clear: false };
   const bufferSize = Math.floor(buffer.length / 2);
   if (bufferSize < 4) return none;
-  const yinBuffer = new Float64Array(bufferSize);
+  if (yinScratch.length < bufferSize) yinScratch = new Float64Array(bufferSize);
+  const yinBuffer = yinScratch;
 
-  for (let t = 0; t < bufferSize; t++) {
-    let sum = 0;
-    for (let i = 0; i < bufferSize; i++) {
-      const delta = (buffer[i] ?? 0) - (buffer[i + t] ?? 0);
-      sum += delta * delta;
-    }
-    yinBuffer[t] = sum;
-  }
-
+  // funkcja różnicowa liczona tylko do znalezionego minimum – wynik jak przy pełnym przebiegu
   yinBuffer[0] = 1;
+  let computed = 1;
   let runningSum = 0;
-  for (let t = 1; t < bufferSize; t++) {
-    runningSum += yinBuffer[t] ?? 0;
-    yinBuffer[t] = runningSum === 0 ? 1 : ((yinBuffer[t] ?? 0) * t) / runningSum;
-  }
+  const fill = (upTo: number) => {
+    const end = Math.min(upTo, bufferSize - 1);
+    for (let t = computed; t <= end; t++) {
+      let sum = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const delta = buffer[i]! - buffer[i + t]!;
+        sum += delta * delta;
+      }
+      runningSum += sum;
+      yinBuffer[t] = runningSum === 0 ? 1 : (sum * t) / runningSum;
+    }
+    if (end >= computed) computed = end + 1;
+  };
 
   let tau = -1;
   let clear = false;
   for (let t = 2; t < bufferSize; t++) {
-    if ((yinBuffer[t] ?? 1) < threshold) {
+    fill(t);
+    if (yinBuffer[t]! < threshold) {
       clear = true;
-      while (t + 1 < bufferSize && (yinBuffer[t + 1] ?? 1) < (yinBuffer[t] ?? 1)) {
+      while (t + 1 < bufferSize) {
+        fill(t + 1);
+        if (!(yinBuffer[t + 1]! < yinBuffer[t]!)) break;
         t++;
       }
       tau = t;
@@ -193,7 +201,7 @@ export function pitchYINConfidence(
   if (tau === -1) {
     let globalMin = Infinity;
     for (let t = 2; t < bufferSize; t++) {
-      const val = yinBuffer[t] ?? 1;
+      const val = yinBuffer[t]!;
       if (val < globalMin) {
         globalMin = val;
         tau = t;
@@ -204,11 +212,11 @@ export function pitchYINConfidence(
 
   let betterTau = tau;
   if (tau > 0 && tau < bufferSize - 1) {
-    betterTau =
-      tau + parabolicVertex(yinBuffer[tau - 1] ?? 0, yinBuffer[tau] ?? 0, yinBuffer[tau + 1] ?? 0).offset;
+    fill(tau + 1);
+    betterTau = tau + parabolicVertex(yinBuffer[tau - 1]!, yinBuffer[tau]!, yinBuffer[tau + 1]!).offset;
   }
 
-  const aperiodicity = yinBuffer[tau] ?? 1;
+  const aperiodicity = yinBuffer[tau]!;
   return betterTau > 0 ? { f0: sampleRate / betterTau, aperiodicity, clear } : none;
 }
 

@@ -80,6 +80,28 @@ function playSynth(freq: number, durationMs: number): ReferencePlayback {
   };
 }
 
+/** Próbki wzorcowe pobrane z wyprzedzeniem (adres pliku → adres w pamięci) */
+const loadedSamples = new Map<string, string>();
+const loadingSamples = new Set<string>();
+
+const referenceUrl = (midi: number, micOpen: boolean) => `${referenceSampleFolder(micOpen)}/${midiToSampleFilename(midi)}`;
+
+/** Pobiera próbkę wzorcową z wyprzedzeniem, żeby odtwarzanie nie czekało na sieć */
+export function preloadReferenceNote(midi: number): void {
+  for (const url of [referenceUrl(midi, true), referenceUrl(midi, false)]) {
+    if (loadedSamples.has(url) || loadingSamples.has(url)) continue;
+    loadingSamples.add(url);
+    fetch(url)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => { loadedSamples.set(url, URL.createObjectURL(b)); })
+      .catch(() => undefined)
+      .finally(() => loadingSamples.delete(url));
+  }
+}
+
+/** Maksymalny czas oczekiwania na start próbki, potem dźwięk zastępczy */
+const SAMPLE_START_TIMEOUT_MS = 2000;
+
 export function playReferenceNote(midi: number, durationMs = 2600): ReferencePlayback {
   let cancelled = false;
   let audio: HTMLAudioElement | null = null;
@@ -91,25 +113,39 @@ export function playReferenceNote(midi: number, durationMs = 2600): ReferencePla
     finish = () => { timers.forEach((t) => window.clearTimeout(t)); timers = []; resolve(); };
   });
 
-  const useFallback = () => {
+  const useFallback = (ms = durationMs) => {
     if (cancelled || fallback) return;
-    fallback = playSynth(getCalibratedMidiFreq(midi), durationMs);
+    fallback = playSynth(getCalibratedMidiFreq(midi), ms);
     void fallback.done.then(finish);
   };
 
   try {
-    audio = new Audio(`${referenceSampleFolder(pianoSampler.isMicOpen())}/${midiToSampleFilename(midi)}`);
+    const url = referenceUrl(midi, pianoSampler.isMicOpen());
+    audio = new Audio(loadedSamples.get(url) ?? url);
+    preloadReferenceNote(midi);
+    // próbka nie ruszyła (np. wolne wczytywanie) – odliczanie nie może stanąć
+    let started = false;
+    timers.push(window.setTimeout(() => {
+      if (started || cancelled || fallback) return;
+      audioDebug('reference <audio> start timeout', { midi });
+      audio?.pause();
+      useFallback(1500);
+    }, SAMPLE_START_TIMEOUT_MS));
     audio.volume = 0.85;
     audio.addEventListener('error', () => { audioDebug('reference <audio> error', { midi }); useFallback(); }, { once: true });
     audio.play().then(() => {
+      if (fallback) { audio?.pause(); return; }
+      started = true;
       audioDebug('reference <audio> playing', { midi });
       // próbka pianina ma długi wybrzmiewający ogon
       timers.push(window.setTimeout(() => {
         if (!audio) return;
         const a = audio;
+        // na iOS głośności odtwarzacza nie da się zmienić – wyciszanie kończy się po liczbie kroków
+        let steps = 0;
         const fade = window.setInterval(() => {
           a.volume = Math.max(0, a.volume - 0.12);
-          if (a.volume <= 0.01) { window.clearInterval(fade); a.pause(); finish(); }
+          if (a.volume <= 0.01 || ++steps >= 8) { window.clearInterval(fade); a.pause(); finish(); }
         }, 30);
       }, Math.max(0, durationMs - 300)));
     }).catch((e) => { audioDebug('reference <audio> play rejected', { midi, err: String(e) }); useFallback(); });

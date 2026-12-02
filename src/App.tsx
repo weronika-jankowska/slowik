@@ -78,13 +78,25 @@ export default function App() {
   // na telefonie logo w rogu nachodziło na przewijaną treść
   const [logoHidden, setLogoHidden] = useState(false);
   useEffect(() => {
-    const onScroll = (e: Event) => {
-      const el = e.target instanceof Element ? e.target : document.scrollingElement;
-      const top = el ? el.scrollTop : 0;
+    let scrolled: Element | null = null;
+    const update = () => {
+      const top = scrolled && scrolled.isConnected ? scrolled.scrollTop : 0;
       setLogoHidden(window.innerWidth < 640 && top > 40);
     };
+    const onScroll = (e: Event) => {
+      scrolled = e.target instanceof Element ? e.target : document.scrollingElement;
+      update();
+    };
+    // po przejściu do innego ekranu przewijana treść znika bez zdarzenia scroll
+    const onClick = () => { window.setTimeout(update, 100); };
     document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => document.removeEventListener('scroll', onScroll, { capture: true });
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('resize', update);
+    return () => {
+      document.removeEventListener('scroll', onScroll, { capture: true });
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('resize', update);
+    };
   }, []);
   useEffect(() => { setLogoHidden(false); }, [currentView]);
 

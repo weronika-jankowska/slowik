@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioDebug, pianoSampler } from '../utils/pianoSampler';
 import { calculateRMS, pitchYIN, pitchYINConfidence } from '../utils/audioMetrics';
 import { foldCentsToOctave } from '../utils/noteUtils';
+import { RAW_MIC_CONSTRAINTS, ensureRawMic } from '../utils/micSetup';
+import { TOUCH_DEVICE } from '../utils/device';
 
 export interface PitchFrame {
   /** Czas ramki [s], performance.now()/1000. */
@@ -23,6 +25,8 @@ const HOLD_CENTS = 80;
 const HOLD_APERIODICITY = 0.35;
 /** Cichy dźwięk (opcja quietTarget) */
 const QUIET_TARGET_CENTS = 150;
+/** Telefon: mikrofon bez automatycznego wzmocnienia daje słabszy sygnał niż w komputerze */
+const TOUCH_MIC_GAIN = 4;
 
 /** @param holdPitch podtrzymanie wysokości */
 export function useMicPitch({ holdPitch = false, quietTarget }: { holdPitch?: boolean; quietTarget?: () => number | null } = {}) {
@@ -60,14 +64,21 @@ export function useMicPitch({ holdPitch = false, quietTarget }: { holdPitch?: bo
     }
     setMicState('requesting');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-      });
+      // jak w analizie głosu: iOS potrafi zostawić włączone przetwarzanie mowy, które wycisza odtwarzanie
+      const stream = await navigator.mediaDevices.getUserMedia(RAW_MIC_CONSTRAINTS);
+      await ensureRawMic(stream);
       const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctor();
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 4096;
-      ctx.createMediaStreamSource(stream).connect(analyser);
+      const source = ctx.createMediaStreamSource(stream);
+      if (TOUCH_DEVICE) {
+        const gain = ctx.createGain();
+        gain.gain.value = TOUCH_MIC_GAIN;
+        source.connect(gain).connect(analyser);
+      } else {
+        source.connect(analyser);
+      }
       streamRef.current = stream;
       ctxRef.current = ctx;
       analyserRef.current = analyser;
@@ -93,7 +104,7 @@ export function useMicPitch({ holdPitch = false, quietTarget }: { holdPitch?: bo
     let lastF0 = 0;
     let lastF0Time = -Infinity;
     // diagnostyka (tylko tryb deweloperski)
-    const diag = { t0: -1, c0: 0, lastLog: 0, f0s: [] as number[] };
+    const diag = { t0: -1, c0: 0, lastLog: 0, f0s: [] as number[], rmsMax: 0 };
 
     const tick = () => {
       if (myLoop !== loopIdRef.current || !analyserRef.current || !ctxRef.current) return;
@@ -126,14 +137,17 @@ export function useMicPitch({ holdPitch = false, quietTarget }: { holdPitch?: bo
         if (f0 !== null) { lastF0 = f0; lastF0Time = now; }
         if (diag.t0 < 0) { diag.t0 = now; diag.c0 = ctx.currentTime; diag.lastLog = now; }
         if (f0 !== null) diag.f0s.push(f0);
+        diag.rmsMax = Math.max(diag.rmsMax, rms);
         if (now - diag.lastLog >= 1 && now - diag.t0 <= 12) {
           const sorted = diag.f0s.slice().sort((a, b) => a - b);
           audioDebug('mic clock', {
             sec: Math.round((now - diag.t0) * 10) / 10,
             clockRatio: Math.round(((ctx.currentTime - diag.c0) / (now - diag.t0)) * 10000) / 10000,
             rate: ctx.sampleRate,
-            f0med: sorted.length ? Math.round((sorted[sorted.length >> 1] as number) * 10) / 10 : null
+            f0med: sorted.length ? Math.round((sorted[sorted.length >> 1] as number) * 10) / 10 : null,
+            rmsMax: Math.round(diag.rmsMax * 10000) / 10000
           });
+          diag.rmsMax = 0;
           diag.lastLog = now;
           diag.f0s = [];
         }

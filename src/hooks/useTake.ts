@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMicPitch, type PitchFrame } from './useMicPitch';
-import { centsBetween, foldCentsToOctave, playReferenceNote, type ReferencePlayback } from '../utils/noteUtils';
+import { centsBetween, foldCentsToOctave, playReferenceNote, preloadReferenceNote, type ReferencePlayback } from '../utils/noteUtils';
 import type { AttemptData } from '../utils/vibratoExercise';
 
 export type TakePhase = 'idle' | 'countdown' | 'recording' | 'done';
@@ -156,6 +156,7 @@ export function useTake() {
     const stale = () => runId !== runIdRef.current;
     playbackRef.current?.cancel();
     mic.stopLoop();
+    if (o.referenceMidi !== undefined && o.referenceMidi !== null) preloadReferenceNote(o.referenceMidi);
     const ok = await mic.open();
     if (!ok || stale()) return;
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { AttemptData } from '../../utils/vibratoExercise';
+import { glow } from '../../utils/device';
 
 interface PitchPlotProps {
   /** Dane rysowane „na żywo” */
@@ -145,7 +146,7 @@ export default function PitchPlot({ dataRef, durationSec, bandCents, rangeCents 
       const bTop = yOf(band);
       const bBot = yOf(-band);
       ctx.save();
-      if (inBandNow) { ctx.shadowColor = `rgba(${GREEN}, .85)`; ctx.shadowBlur = 22; }
+      if (inBandNow) { ctx.shadowColor = `rgba(${GREEN}, .85)`; ctx.shadowBlur = glow(22); }
       ctx.fillStyle = `rgba(${GREEN}, ${inBandNow ? 0.36 : 0.17})`;
       ctx.fillRect(x0, bTop, x1 - x0, bBot - bTop);
       ctx.restore();
@@ -222,7 +223,7 @@ export default function PitchPlot({ dataRef, durationSec, bandCents, rangeCents 
         ctx.save();
         const headColor = rgbStr(colorForCents(Math.abs(lastCents), band));
         ctx.shadowColor = headColor;
-        ctx.shadowBlur = 18;
+        ctx.shadowBlur = glow(18);
         ctx.fillStyle = '#fff';
         ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill();
         ctx.restore();

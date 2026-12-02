@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { GlideData, MpfrRange } from '../../utils/yawnSighExercise';
+import { glow } from '../../utils/device';
 
 interface GlidePlotProps {
   /** Bieżąca próba – czytana z refa w każdej klatce animacji. */
@@ -163,7 +164,7 @@ export default function GlidePlot({ dataRef, previous, mpfr, durationSec, minMid
         const c = range && m > range.highMidi + 0.5 ? C_ABOVE : C_MAIN;
         ctx.save();
         ctx.shadowColor = rgb(c);
-        ctx.shadowBlur = 18;
+        ctx.shadowBlur = glow(18);
         ctx.fillStyle = '#fff';
         ctx.beginPath(); ctx.arc(xOf(data.t[lastI] ?? 0), yOf(m), 5, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
@@ -173,7 +174,7 @@ export default function GlidePlot({ dataRef, previous, mpfr, durationSec, minMid
         const c = range && m > range.highMidi + 0.5 ? C_ABOVE : C_MAIN;
         ctx.save();
         ctx.shadowColor = rgb(c);
-        ctx.shadowBlur = 16;
+        ctx.shadowBlur = glow(16);
         ctx.fillStyle = rgb(c);
         ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
         ctx.restore();

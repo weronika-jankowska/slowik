@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { repAt, HIT_CENTS, type MelodyFrame, type NoteStatus, type TargetNote, type Timeline } from '../../utils/lipTrillExercise';
+import { glow } from '../../utils/device';
 
 interface MelodyPlotProps {
   timeline: Timeline | null;
@@ -197,7 +198,7 @@ export default function MelodyPlot({ timeline, framesRef, clockRef, viewRep, sta
         if (!demoPhase && !noPitch && last && now - last.t < 0.15 && Number.isFinite(last.midi)) {
           ctx.save();
           ctx.shadowColor = Number.isFinite(last.cents) ? rgb(colorForCents(Math.abs(last.cents))) : '#fff';
-          ctx.shadowBlur = 18;
+          ctx.shadowBlur = glow(18);
           ctx.fillStyle = '#fff';
           ctx.beginPath(); ctx.arc(x, yOf(last.midi), 5, 0, Math.PI * 2); ctx.fill();
           ctx.restore();

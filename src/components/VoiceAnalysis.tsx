@@ -4,6 +4,7 @@ import AppFooter from './AppFooter';
 import { audioDebug, referenceSampleFolder, sampleFilename } from '../utils/pianoSampler';
 import { foldCentsToOctave } from '../utils/noteUtils';
 import { RAW_MIC_CONSTRAINTS, ensureRawMic } from '../utils/micSetup';
+import { TOUCH_DEVICE } from '../utils/device';
 import { PIANO_FRAME_STYLE } from './pianoFrame';
 import { navPush, navState, useNavListener } from '../utils/navHistory';
 import { measureBreathFrame, summarizeBreath, BREATH_LEVEL_TEXT, BREATH_MODEL_VERSION, type BreathFrame } from '../utils/breathiness';
@@ -102,6 +103,28 @@ const midiToNoteName = (midi: number): string => {
 };
 
 const midiToSampleFilename = (midi: number): string => sampleFilename(midi);
+
+// iOS: kolejne dźwięki skali grają bez dotknięcia ekranu tylko z odtwarzacza uruchomionego wcześniej dotknięciem
+const SILENCE_WAV = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
+/** Próg głosu w etapie powtarzania dźwięku – mikrofon telefonu daje słabszy sygnał */
+const SUSTAIN_MIN_RMS = TOUCH_DEVICE ? 0.002 : 0.015;
+// jeden odtwarzacz na całą stronę (także po przeładowaniu modułu w trybie deweloperskim)
+const touchAudio: { player: HTMLAudioElement | null; inUse: boolean; installed: boolean } =
+  typeof window !== 'undefined'
+    ? ((window as unknown as { __slowikTouchAudio?: typeof touchAudio }).__slowikTouchAudio ??= { player: null, inUse: false, installed: false })
+    : { player: null, inUse: false, installed: true };
+if (TOUCH_DEVICE && !touchAudio.installed) {
+  touchAudio.installed = true;
+  const unlock = () => {
+    document.removeEventListener('touchend', unlock, true);
+    document.removeEventListener('click', unlock, true);
+    const a = new Audio(SILENCE_WAV);
+    touchAudio.player = a;
+    a.play().then(() => { if (!touchAudio.inUse) a.pause(); }).catch(() => undefined);
+  };
+  document.addEventListener('touchend', unlock, true);
+  document.addEventListener('click', unlock, true);
+}
 
 const getCalibratedMidiFreq = (midi: number): number => {
   const calibrated = CALIBRATED_FREQUENCIES[midi.toString()];
@@ -451,6 +474,7 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
   const REQUIRED_STABLE_FRAMES = 38;
   /** Próg głośności przy badaniu skali */
   const SCALE_MIN_RMS = 0.002;
+  const SCALE_SILENCE_MS = 2500;
   const SCALE_PASS_CENTS = 100;
   const scaleStartSungRef = useRef<number | null>(null);
 
@@ -534,6 +558,7 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
     if (currentAudioSampleRef.current) {
       currentAudioSampleRef.current.onended = null;
       currentAudioSampleRef.current.onerror = null;
+      currentAudioSampleRef.current.onplaying = null;
       currentAudioSampleRef.current.pause();
       currentAudioSampleRef.current.currentTime = 0;
       currentAudioSampleRef.current = null;
@@ -570,7 +595,9 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
       // przy włączonym mikrofonie Safari ścisza odtwarzanie
       const micOn = micStreamRef.current?.getAudioTracks().some(t => t.readyState === 'live') ?? false;
       const url = `${referenceSampleFolder(micOn)}/${filename}`;
-      const audio = new Audio(url);
+      const shared = touchAudio.player;
+      const audio = shared ?? new Audio(url);
+      if (shared) { touchAudio.inUse = true; shared.src = url; }
       audio.volume = 0.85;
       currentAudioSampleRef.current = audio;
 
@@ -595,7 +622,8 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
           }, 25);
         }, 950);
       };
-      audio.addEventListener('playing', startFade, { once: true });
+      if (shared) audio.onplaying = () => { audio.onplaying = null; startFade(); };
+      else audio.addEventListener('playing', startFade, { once: true });
       // zabezpieczenie: dźwięk w ogóle nie ruszył
       if (onFinished) playTimerRef.current = window.setTimeout(() => { audioDebug('sample not started', { midi, url }); finishOnce(); }, 4000);
 
@@ -730,6 +758,8 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
     const targetF = getCalibratedMidiFreq(midiVal);
     let attempts = 0;
     let quietFrames = 0;
+    let heardVoice = false;
+    let listenStart = 0;
     const stepErrors: number[] = [];
     const stepOctaves: number[] = [];
 
@@ -742,6 +772,7 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
         return;
       }
 
+      if (!listenStart) listenStart = performance.now();
       analyser.getFloatTimeDomainData(buffer);
       const rms = calculateRMS(buffer);
 
@@ -751,6 +782,7 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
         const f0 = pitchYIN(buffer, ctx.sampleRate, 0.15);
 
         if (f0 >= 50 && f0 <= 1100) {
+          heardVoice = true;
           const rawCents = 1200 * Math.log2(f0 / targetF);
           const firstNote = mode === 'UP' && scaleStartSungRef.current === null;
           const octave = firstNote ? Math.round(rawCents / 1200) : 0;
@@ -782,7 +814,8 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
       }
 
       attempts++;
-      if (attempts > 320) {
+      // brak głosu od początku nasłuchu – szybszy koniec
+      if (attempts > 320 || (!heardVoice && performance.now() - listenStart > SCALE_SILENCE_MS)) {
         handleScaleFailure(midiVal, mode);
         return;
       }
@@ -907,7 +940,7 @@ export default function VoiceAnalysis({ onBack, onGoToExercises, initialMode = '
       analyser.getFloatTimeDomainData(buffer);
       const rms = calculateRMS(buffer);
 
-      if (rms > 0.015) {
+      if (rms > SUSTAIN_MIN_RMS) {
         const f0 = pitchYIN(buffer, ctx.sampleRate, 0.15);
         if (f0 >= 50 && f0 <= 1100) {
           pitchBufferRef.current.push(f0);

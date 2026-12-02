@@ -9,6 +9,7 @@ import {
   getCalibratedMidiFreq,
   midiToNoteName,
   playReferenceNote,
+  preloadReferenceNote,
   type ReferencePlayback
 } from '../../utils/noteUtils';
 import type { AttemptData } from '../../utils/vibratoExercise';
@@ -122,6 +123,7 @@ export default function LipTrillEngine({ defaultMidi, stageSwitcher, onNextStage
     playbackRef.current?.cancel();
     mic.stopLoop();
     setPreviewPlaying(false);
+    preloadReferenceNote(targetMidi);
     const ok = await mic.open();
     if (!ok || stale()) return;
 
